@@ -47,23 +47,24 @@ pub async fn run_mqtt_worker(config: MqttConfig, mut rx: mpsc::Receiver<NepTelem
         }
     });
 
-    let mut discovered = false;
+    let mut discovered = std::collections::HashSet::new();
 
     while let Some(telemetry) = rx.recv().await {
         let serial = format!("{:08x}", telemetry.serial_number);
 
-        // Run Home Assistant MQTT Discovery once on first telemetry capture
-        if !discovered {
+        // Run Home Assistant MQTT Discovery once for each inverter
+        if !discovered.contains(&serial) {
             info!(
                 "Publishing Home Assistant MQTT Discovery configs for serial {}...",
                 serial
             );
-            if let Err(e) =
-                publish_ha_discovery(&client, &serial, &config.model, telemetry.model).await
-            {
-                error!("HA Discovery publish failed: {:?}", e);
-            } else {
-                discovered = true;
+            match publish_ha_discovery(&client, &serial, &config.model, telemetry.model).await {
+                Ok(()) => {
+                    discovered.insert(serial.clone());
+                }
+                Err(e) => {
+                    error!("HA Discovery publish failed: {:?}", e);
+                }
             }
         }
 
